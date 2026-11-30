@@ -734,14 +734,26 @@ function drawWorkspaceChart(points, from, to, type, unit) {
   const padding = Math.max((highValue - lowValue) * .12, .25);
   const low = lowValue - padding;
   const high = highValue + padding;
-  const x = time => 64 + (time - from) / (to - from) * 632;
+  // Reserve enough SVG space for the widest Y-axis label (including units).
+  const tickValues = Array.from({length: 5}, (_, i) => low + (high - low) * i / 4);
+  const tickLabels = tickValues.map(value => fmtValue(value, unit));
+  const probe = svgPart('text', {x:0, y:0, visibility:'hidden'}, '');
+  svg.append(probe);
+  const labelWidth = Math.max(...tickLabels.map(label => {
+    probe.textContent = label;
+    return probe.getComputedTextLength();
+  }));
+  probe.remove();
+  const plotLeft = Math.max(64, Math.ceil(labelWidth) + 18);
+  const plotRight = 696;
+  const x = time => plotLeft + (time - from) / (to - from) * (plotRight - plotLeft);
   const y = value => 218 - (value - low) / (high - low) * 196;
   for (let i = 0; i <= 4; i++) {
-    const value = low + (high - low) * i / 4;
+    const value = tickValues[i];
     const line = y(value);
     const time = from + (to - from) * i / 4;
-    svg.append(svgPart('line', {x1:64, y1:line, x2:696, y2:line, class:'workspace-gridline'}),
-      svgPart('text', {x:56, y:line+4, 'text-anchor':'end'}, fmtValue(value, unit)),
+    svg.append(svgPart('line', {x1:plotLeft, y1:line, x2:plotRight, y2:line, class:'workspace-gridline'}),
+      svgPart('text', {x:plotLeft-8, y:line+4, 'text-anchor':'end'}, tickLabels[i]),
       svgPart('text', {x:x(time), y:242, 'text-anchor':i === 4 ? 'end' : i === 0 ? 'start' : 'middle'},
         new Date(time).toLocaleString('ru-RU', {
           ...(new Date(from).toDateString() !== new Date(to).toDateString() ? {day:'2-digit', month:'2-digit'} : {}),
@@ -761,7 +773,7 @@ function drawWorkspaceChart(points, from, to, type, unit) {
     svgPart('circle', {cx:x(points.at(-1).time), cy:y(points.at(-1).value), r:4, class:'workspace-point'}));
   for (const [label, value] of bounds) {
     const line = y(value);
-    svg.append(svgPart('line', {x1:64, y1:line, x2:696, y2:line, class:'workspace-threshold'}),
+    svg.append(svgPart('line', {x1:plotLeft, y1:line, x2:plotRight, y2:line, class:'workspace-threshold'}),
       svgPart('text', {x:690, y:line-5, 'text-anchor':'end'}, label + ' ' + fmtValue(value, unit)));
   }
   const stats = $('workspace-stats');
