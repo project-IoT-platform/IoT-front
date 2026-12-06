@@ -1,5 +1,11 @@
 # IoT Frontend
 
+
+[![Открыть демоверсию](https://img.shields.io/badge/Открыть_демоверсию-7C3AED?style=for-the-badge&logo=github&logoColor=white)](https://project-iot-platform.github.io/IoT-front/?demo=1)
+
+Демонстрационный режим доступен без регистрации и запуска бэкенда.
+
+
 Веб-интерфейс платформы Интернета вещей (IoT Platform),
 предназначенный для взаимодействия пользователей
 с устройствами, телеметрией и системой уведомлений.
