@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#110b2b">
   <title>IoT Core</title>
-  <link rel="stylesheet" href="style.css?v=20261126-members">
+  <link rel="stylesheet" href="style.css?v=20261203-confirm-v5">
 </head>
 <body>
   <!--
@@ -219,7 +219,7 @@
                 <h2>Устройства</h2>
 
               </div>
-              <button id="add-device-btn" type="button" class="btn primary"><svg class="i"><use href="#i-plus"/></svg>Добавить</button>
+              <button id="add-device-btn" type="button" class="btn primary"><svg class="i"><use href="#i-check"/></svg>Подтвердить устройство <span id="provision-count" hidden></span></button>
             </div>
 
             <!-- ИЗМЕНЕНО: поиск по названию, без пагинации -->
@@ -233,7 +233,7 @@
             <div id="devices-empty" class="empty" hidden>
               <svg class="ill ill-empty" aria-hidden="true"><use href="#ill-empty"/></svg>
               <p id="devices-empty-text"></p>
-              <button id="empty-room-add" type="button" class="btn primary" hidden>Добавить устройства</button>
+              <button id="empty-room-add" type="button" class="btn primary" hidden>Добавить в группу</button>
             </div>
             <div id="devices-grid" class="device-list"></div>
             <div class="more-wrap">
@@ -454,17 +454,16 @@
   <!-- Модалка: новое устройство -->
   <dialog id="add-dialog">
     <form id="add-form" novalidate>
-      <h3>Новое устройство</h3>
-      <label class="field"><span>Название</span>
-        <input id="dev-name" type="text" autocomplete="off" required>
-      </label>
-      <label class="field"><span>Производитель</span>
-        <input id="dev-manufacturer" type="text" autocomplete="off">
-      </label>
+      <h3>Подтверждение устройств</h3>
+      <p>Ваш постоянный ключ привязан к аккаунту. Скопируйте его в общую прошивку и подтвердите заявки устройств.</p>
+      <label for="provision-key">Ваш ключ регистрации</label>
+      <div class="provision-key-row"><input id="provision-key" readonly placeholder="Загрузка ключа…" autocomplete="off"><button id="provision-copy" type="button" class="btn primary" disabled><svg class="i"><use href="#i-copy"/></svg>Копировать</button></div>
+      <h4>Заявки на регистрацию</h4>
+      <div id="provision-list"></div><p id="provision-list-message" class="message" hidden></p>
       <p id="add-message" class="message" hidden></p>
       <div class="actions-row">
-        <button id="add-cancel" type="button" class="btn">Отмена</button>
-        <button type="submit" class="btn primary">Сохранить</button>
+        <button id="add-cancel" type="button" class="btn">Закрыть</button>
+        <button id="provision-retry" type="button" class="btn">Обновить</button>
       </div>
     </form>
   </dialog>
@@ -554,11 +553,12 @@
   <dialog id="recovery-dialog" aria-labelledby="recovery-title">
     <form id="recovery-form">
       <h2 id="recovery-title">Восстановить пароль</h2>
+      <p>Введите почту аккаунта. Мы отправим новый пароль для входа.</p>
       <label class="field"><span>Электронная почта</span><input id="recovery-email" type="email" autocomplete="email" required></label>
       <p id="recovery-message" class="message" role="status" hidden></p>
       <div class="actions-row">
         <button id="recovery-cancel" type="button" class="btn">Ко входу</button>
-        <button type="submit" class="btn primary">Отправить ссылку</button>
+        <button type="submit" class="btn primary">Отправить пароль</button>
       </div>
     </form>
   </dialog>
@@ -580,7 +580,7 @@
   </dialog>
 
   <script>
-    import('./app.js?v=20261126-digest-search').catch(error => {
+    import('./app.js?v=20261206-password').catch(error => {
       console.error('Ошибка запуска IoT Core', error);
       document.getElementById('startup-message').textContent =
         'Не удалось запустить интерфейс. Проверьте, что app.js лежит рядом с index.html, и обновите страницу.';

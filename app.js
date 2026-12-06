@@ -109,6 +109,7 @@ function fail(err, userText = 'Не удалось связаться с сер�
 /** Запрос к API. HTTP-ошибки не бросают исключение, возвращается {status, ok, data}. */
 async function api(method, path, body, signal) {
   const options = { method, headers: {}, signal };
+  if (path.startsWith("/api/provision/") && sessionStorage.getItem("provisionSession")) options.headers.Authorization = "Bearer " + sessionStorage.getItem("provisionSession");
   if (body !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
@@ -244,12 +245,14 @@ const getUserId = () => localStorage.getItem('userId');
 
 function logout() {
   localStorage.removeItem('userId');
+  sessionStorage.removeItem('provisionSession');
   devState.ticket++;
   devState.items = [];
   workspace.id = null;
   workspace.renderedDevice = null;
   workspace.ready = false;
   sessionStorage.removeItem('pendingUserId');
+  sessionStorage.removeItem('pendingEmail');
   currentDevice = null;
   settingsDevice = null;
   currentUser = null;
@@ -308,7 +311,15 @@ $('login-form').addEventListener('submit', async (e) => {
     $('auth-password').value = '';
     if (r.status === 200 && r.data && r.data.id) {
       localStorage.setItem('userId', r.data.id);
+      sessionStorage.removeItem('provisionSession');
+      if(r.data.sessionToken) sessionStorage.setItem('provisionSession', r.data.sessionToken);
       await enterMain();
+    } else if (r.status === 403 && r.data?.error === 'EMAIL_NOT_CONFIRMED') {
+      openConfirmation(creds.email);
+    } else if (r.status === 403) {
+      setMessage($('auth-message'), 'Вход запрещён. Если вы ещё не подтвердили почту, нажмите кнопку подтверждения ниже.');
+    } else if (r.status >= 500) {
+      setMessage($('auth-message'), 'Ошибка сервера IoT Core (' + r.status + '). Проверьте журнал сервера и PostgreSQL.');
     } else if (r.status === 401) {
       setMessage($('auth-message'), 'Неверная почта или пароль');
     } else if (r.status === 400) {
@@ -321,6 +332,8 @@ $('login-form').addEventListener('submit', async (e) => {
     fail(err);
   }
 });
+
+
 
 $('register-btn').addEventListener('click', () => {
   setAuthMode(authMode === 'login' ? 'register' : 'login');
@@ -341,11 +354,8 @@ async function registerAccount(creds) {
     const r = await api('POST', '/api/users', creds);
     $('auth-password').value = '';
     $('auth-repeat').value = '';
-    if (r.status === 201 && r.data && r.data.id) {
-      sessionStorage.setItem('pendingUserId', r.data.id);
-      $('confirm-id').value = '';
-      setMessage($('confirm-message'), '');
-      showScreen('confirm');
+    if (r.status === 201) {
+      openConfirmation(creds.email);
     } else if (r.status === 400 && r.data && r.data.email) {
       if (/существует/i.test(r.data.email)) {
         setMessage($('auth-message'), 'Пользователь с таким email уже есть в системе');
@@ -365,37 +375,42 @@ async function registerAccount(creds) {
 
 /* ---------------- экран 2: подтверждение ID ---------------- */
 
-async function cancelPending() {
-  const pending = sessionStorage.getItem('pendingUserId');
+function openConfirmation(email) {
+  localStorage.removeItem('userId');
+  sessionStorage.removeItem('provisionSession');
   sessionStorage.removeItem('pendingUserId');
-  if (!pending) return;
-  try {
-    const r = await api('DELETE', '/api/users/' + encodeURIComponent(pending));
-    if (!r.ok && r.status !== 404) console.error('Не удалось удалить незавершённую регистрацию', r.status);
-  } catch (err) {
-    console.error(err);
-  }
+  sessionStorage.setItem('pendingEmail', email);
+  $('confirm-id').value = '';
+  setMessage($('confirm-message'), '');
+  showScreen('confirm');
+  $('confirm-id').focus();
 }
-
-$('confirm-submit').addEventListener('click', () => {
+$('confirm-submit').addEventListener('click', async () => {
+  const email = sessionStorage.getItem('pendingEmail');
   const id = $('confirm-id').value.trim();
-  const pending = sessionStorage.getItem('pendingUserId');
-  if (!pending) { openAuth(); return; }
-  if (!id) { setMessage($('confirm-message'), 'Введите ID'); return; }
-
-  // Сверяем ID из письма перед возвратом к форме входа.
-  if (id.toLowerCase() !== pending.toLowerCase()) {
-    setMessage($('confirm-message'), 'Неверный ID. Проверьте письмо и попробуйте ещё раз');
-    return;
-  }
-
-  sessionStorage.removeItem('pendingUserId');
-  openAuth('ID совпадает. Войдите с почтой и паролем.', 'ok');
+  if (!email) { openAuth(); return; }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) { setMessage($('confirm-message'), 'Введите UUID из письма'); return; }
+  const button = $('confirm-submit');
+  button.disabled = true;
+  try {
+    const r = await api('POST', '/api/users/confirm', {email, id});
+    if (r.status === 204) {
+      sessionStorage.removeItem('pendingEmail');
+      openAuth('Почта подтверждена. Войдите в аккаунт.', 'ok');
+      $('auth-email').value = email;
+    } else setMessage($('confirm-message'), formatErrors(r.data, 'Не удалось подтвердить ID'));
+  } catch (err) { setMessage($('confirm-message'), 'Сервер недоступен. Попробуйте снова.'); }
+  finally { button.disabled = false; }
 });
-
-$('confirm-cancel').addEventListener('click', async () => {
-  await cancelPending();
+$('confirm-cancel').addEventListener('click', () => {
+  sessionStorage.removeItem('pendingEmail');
   openAuth();
+});
+$('confirm-id').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !$('confirm-submit').disabled) {
+    event.preventDefault();
+    $('confirm-submit').click();
+  }
 });
 
 /* ---------------- экран 3: главная ---------------- */
@@ -421,10 +436,14 @@ async function enterMain() {
       toast('Пользователь не найден, войдите заново', true);
       return;
     } else {
+      logout();
       toast('Не удалось загрузить пользователя (код ' + r.status + ')', true);
+      return;
     }
   } catch (err) {
+    logout();
     fail(err);
+    return;
   } finally {
     clearTimeout(timeout);
   }
@@ -616,6 +635,7 @@ function renderDevices() {
     id.textContent = item.deviceId;
     id.title = item.deviceId;
     label.append(name, id);
+    const presence=document.createElement("small");presence.dataset.provisionDevice=item.deviceId;const live=provisionRows.find(r=>r.deviceId===item.deviceId);presence.textContent=live?(live.online?"В сети":"Не в сети"):"Статус неизвестен";label.append(presence);
     button.append(icon('cpu'), label);
     button.addEventListener('click', () => {
       if (selected) return;
@@ -1095,47 +1115,102 @@ $('more-btn').addEventListener('click', () => loadDevices(true));
 
 /* создание устройства: только название и производитель, остальное скрыто */
 $('add-device-btn').addEventListener('click', () => {
-  if (selectedRoom()) { openRoomPicker(); return; }
   $('add-form').reset();
+  $('provision-list').replaceChildren();
+  setMessage($('provision-list-message'), 'Загрузка заявок…', 'info');
   setMessage($('add-message'), '');
   $('add-dialog').showModal();
+  loadProvisionKey();
+  refreshProvision();
 });
 
 $('add-cancel').addEventListener('click', () => $('add-dialog').close());
 
-$('add-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const userId = getUserId();
-  if (!userId) { $('add-dialog').close(); openAuth(); return; }
-
-  const name = $('dev-name').value.trim();
-  if (!name) { setMessage($('add-message'), 'Введите название'); return; }
-
-  const dto = {
-    deviceId: crypto.randomUUID(),
-    userId, // обязательно: по userId бэкенд отправляет письмо о регистрации устройства
-    name,
-    manufacturer: $('dev-manufacturer').value.trim() || null,
-    state: 'OFF'
-  };
-
-  try {
-    const r = await api('POST', '/api/devices', dto);
-    if (r.status === 202) {
-      $('add-dialog').close();
-      toast('Устройство зарегистрировано');
-      loadDevices();
-    } else if (r.status === 400) {
-      setMessage($('add-message'), formatErrors(r.data));
-    } else {
-      console.error('Регистрация устройства: ответ', r.status);
-      toast(formatErrors(r.data, 'Не удалось зарегистрировать устройство'), true);
+let provisionRows = [];
+let provisionRefreshTicket = 0;
+function renderProvisionRows() {
+  const pending = provisionRows.filter(x => x.status === 'PENDING');
+  const count = $('provision-count');
+  count.textContent = pending.length; count.hidden = !pending.length;
+  if (!$('add-dialog').open) return;
+  const list = $('provision-list');
+  const ids = new Set(pending.map(x => String(x.id)));
+  for (const row of [...list.children]) if (!ids.has(row.dataset.id)) row.remove();
+  for (const item of pending) {
+    let row = [...list.children].find(el => el.dataset.id === String(item.id));
+    if (!row) {
+      row = document.createElement('section'); row.className = 'provision-request'; row.dataset.id = item.id;
+      const title = document.createElement('strong'); title.textContent = item.hardwareId;
+      const presence = document.createElement('small'); presence.className = 'provision-presence';
+      const label = document.createElement('label'); label.className = 'field'; label.textContent = 'Название устройства *';
+      const name = document.createElement('input'); name.placeholder = 'Например, датчик температуры №1'; name.maxLength = 120; name.required = true; label.append(name);
+      const actions = document.createElement('div'); actions.className = 'actions-row';
+      const approve = document.createElement('button'), reject = document.createElement('button');
+      approve.type = reject.type = 'button'; approve.className = 'btn primary'; reject.className = 'btn danger';
+      approve.textContent = 'Подтвердить'; reject.textContent = 'Отклонить'; approve.disabled = true;
+      let busy = false;
+      const sync = () => { approve.disabled = busy || !name.value.trim(); reject.disabled = busy; name.disabled = busy; };
+      name.addEventListener('input', sync);
+      name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!approve.disabled) approve.click(); } });
+      const act = async action => {
+        if (busy || (action === 'approve' && !name.value.trim())) return;
+        busy = true; sync();
+        try {
+          const result = await api('POST', '/api/provision/user/' + action, {id:item.id, name:action === 'approve' ? name.value.trim() : ''});
+          if (!result.ok) throw new Error('HTTP ' + result.status);
+          ++provisionRefreshTicket;
+          provisionRows = provisionRows.filter(x => x.id !== item.id); renderProvisionRows();
+          toast(action === 'approve' ? 'Устройство подтверждено' : 'Заявка отклонена');
+          if (action === 'approve') { if (selectedRoom()) selectRoom(null); else loadDevices(); }
+          await refreshProvision();
+        } catch (e) { toast('Не удалось изменить заявку: ' + e.message, true); }
+        finally { busy = false; sync(); }
+      };
+      approve.onclick = () => act('approve'); reject.onclick = () => act('reject');
+      actions.append(approve,reject); row.append(title,presence,label,actions); list.append(row);
     }
-  } catch (err) {
-    fail(err);
+    const presence = row.querySelector('.provision-presence');
+    presence.textContent = item.online ? '● В сети' : '● Не в сети'; presence.classList.toggle('online', Boolean(item.online));
   }
+  setMessage($('provision-list-message'), pending.length ? '' : 'Нет заявок на подтверждение.', 'info');
+}
+async function refreshProvision() {
+  const session = sessionStorage.getItem('provisionSession');
+  const ticket = ++provisionRefreshTicket;
+  if (!session) { provisionRows = []; renderProvisionRows(); if ($('add-dialog').open) setMessage($('provision-list-message'), 'Войдите заново.'); return; }
+  try {
+    const r = await api('POST','/api/provision/user/list',{});
+    if (ticket !== provisionRefreshTicket || session !== sessionStorage.getItem('provisionSession')) return;
+    if (!r.ok || !Array.isArray(r.data)) throw new Error('HTTP ' + r.status);
+    provisionRows = r.data; renderProvisionRows();
+    document.querySelectorAll('[data-provision-device]').forEach(el=>{const x=provisionRows.find(r=>r.deviceId===el.dataset.provisionDevice);el.textContent=x?(x.online?'В сети':'Не в сети'):'Статус неизвестен';});
+  } catch(e) { if (ticket === provisionRefreshTicket && $('add-dialog').open) setMessage($('provision-list-message'), 'Не удалось обновить заявки: ' + e.message); }
+}
+let provisionKeyTicket = 0;
+async function loadProvisionKey() {
+  const ticket = ++provisionKeyTicket;
+  const field = $('provision-key'), copy = $('provision-copy');
+  field.value = ''; copy.disabled = true;
+  setMessage($('add-message'), 'Загрузка ключа…', 'info');
+  try {
+    const r = await api('POST', '/api/provision/user/key', {});
+    if (ticket !== provisionKeyTicket || !$('add-dialog').open) return;
+    if (!r.ok) throw new Error(r.status === 401 ? 'Выйдите из аккаунта и войдите заново (401).' : 'Не удалось получить ключ: HTTP ' + r.status);
+    if (!r.data || typeof r.data.provisioningKey !== 'string') throw new Error('Сервер не вернул ключ регистрации.');
+    field.value = r.data.provisioningKey; copy.disabled = false;
+    setMessage($('add-message'), '');
+  } catch (e) { if (ticket === provisionKeyTicket && $('add-dialog').open) setMessage($('add-message'), e.message || 'Нет связи с IoT Core'); }
+}
+$('add-form').addEventListener('submit', e => e.preventDefault());
+$('provision-copy').addEventListener('click', async () => {
+  const field = $('provision-key');
+  if (!field.value) return;
+  try { await navigator.clipboard.writeText(field.value); toast('Ключ скопирован'); }
+  catch { field.select(); setMessage($('add-message'), 'Нажмите Ctrl+C для копирования.', 'info'); }
 });
-
+$('provision-retry').addEventListener('click', () => { loadProvisionKey(); refreshProvision(); });
+$('add-dialog').addEventListener('close', () => { ++provisionKeyTicket; $('provision-key').value = ''; $('provision-copy').disabled = true; });
+setInterval(refreshProvision,5000);
 /* карточка устройства */
 function renderDeviceDetails(d) {
   currentDevice = d;
@@ -1855,12 +1930,7 @@ function renderRoomFilters(focusId) {
     if (focusId === room.id) button.focus({preventScroll: true});
   }
 
-  const add = $('add-device-btn');
-  const inRoom = Boolean(selectedRoom());
-  add.replaceChildren(icon('plus'));
-  if (!inRoom) add.append(document.createTextNode('Добавить'));
-  add.setAttribute('aria-label', inRoom ? 'Добавить устройства в группу' : 'Добавить устройство');
-  add.title = add.getAttribute('aria-label');
+  $('add-device-btn').title = 'Подтвердить устройство';
 }
 
 function removeRoom(room) {
@@ -2021,8 +2091,9 @@ $('recovery-form').addEventListener('submit', async event => {
   submit.disabled = true;
   try {
     const result = await api('POST', '/api/password/request', {email: $('recovery-email').value.trim()});
+    if (result.ok) $('auth-email').value = $('recovery-email').value.trim();
     setMessage(message, result.ok
-      ? 'Если аккаунт с такой почтой существует, мы отправим ссылку для восстановления.'
+      ? 'Если подтверждённый аккаунт с такой почтой существует, мы отправим новый пароль. Используйте его для входа в аккаунт.'
       : formatErrors(result.data, 'Не удалось запросить восстановление'), result.ok ? 'ok' : 'error');
   } catch (error) {
     console.error(error);
@@ -2134,10 +2205,8 @@ if (recoveryLink) {
   openPasswordDialog(recoveryLink);
 } else if (getUserId()) {
   enterMain();
-} else if (sessionStorage.getItem('pendingUserId')) {
-  // страницу обновили посреди подтверждения: возвращаем на экран 2
-  setMessage($('confirm-message'), '');
-  showScreen('confirm');
+} else if (sessionStorage.getItem('pendingEmail')) {
+  openConfirmation(sessionStorage.getItem('pendingEmail'));
 } else {
   showScreen('auth');
 }

@@ -969,3 +969,18 @@ select:focus { background-color: #160e2d; }
 .room-device-row .device-list-item { border-start-end-radius: 0; border-end-end-radius: 0; }
 .room-device-row .room-device-remove { width: 40px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
 .room-device-remove:hover { color: #ff9ac9; }
+
+/* Подтверждение устройств */
+#add-dialog { width: min(680px, calc(100% - 24px)); }
+.provision-key-row { display:flex; gap:8px; align-items:center; margin:8px 0 20px; }
+.provision-key-row input { flex:1; min-width:0; width:100%; }
+.provision-key-row .btn { flex:none; }
+#provision-list { display:grid; gap:12px; }
+.provision-request { display:grid; gap:8px; padding:16px; border:1px solid rgba(170,120,240,.3); border-radius:14px; background:rgba(15,9,35,.45); overflow-wrap:anywhere; }
+.provision-request .field { margin:4px 0; }
+.provision-presence { color:#b6a6ce; }
+.provision-presence.online { color:#79dfa6; }
+#provision-count { background:rgba(255,255,255,.2); border-radius:20px; padding:2px 7px; }
+#provision-count[hidden] { display:none; }
+.device-list-pane .toolbar { flex-wrap:wrap; }
+@media(max-width:420px) { .provision-key-row .btn { font-size:12px; padding:8px; } }
