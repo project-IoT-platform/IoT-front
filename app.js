@@ -1,3 +1,5 @@
+import { demoApi, DEMO_ID } from './demo-api.js';
+const demoMode = new URLSearchParams(location.search).get('demo') === '1';
 const TELEGRAM_BOT_URL = 'https://t.me/IoT_NotifierBot';
 
 // Адрес API (CORS на бэкенде разрешает страницы с localhost:3001 и 127.0.0.1:3001)
@@ -108,6 +110,7 @@ function fail(err, userText = 'Не удалось связаться с сер�
 
 /** Запрос к API. HTTP-ошибки не бросают исключение, возвращается {status, ok, data}. */
 async function api(method, path, body, signal) {
+  if (demoMode) return demoApi(method, path, body);
   const options = { method, headers: {}, signal };
   if (path.startsWith("/api/provision/") && sessionStorage.getItem("provisionSession")) options.headers.Authorization = "Bearer " + sessionStorage.getItem("provisionSession");
   if (body !== undefined) {
@@ -241,9 +244,10 @@ function fillKv(dl, rows) {
 
 /* ---------------- сессия ---------------- */
 
-const getUserId = () => localStorage.getItem('userId');
+const getUserId = () => demoMode ? DEMO_ID : localStorage.getItem('userId');
 
 function logout() {
+  if (demoMode) { location.href = location.pathname; return; }
   localStorage.removeItem('userId');
   sessionStorage.removeItem('provisionSession');
   devState.ticket++;
@@ -1175,12 +1179,12 @@ function renderProvisionRows() {
   setMessage($('provision-list-message'), pending.length ? '' : 'Нет заявок на подтверждение.', 'info');
 }
 async function refreshProvision() {
-  const session = sessionStorage.getItem('provisionSession');
+  const session = demoMode ? 'demo' : sessionStorage.getItem('provisionSession');
   const ticket = ++provisionRefreshTicket;
   if (!session) { provisionRows = []; renderProvisionRows(); if ($('add-dialog').open) setMessage($('provision-list-message'), 'Войдите заново.'); return; }
   try {
     const r = await api('POST','/api/provision/user/list',{});
-    if (ticket !== provisionRefreshTicket || session !== sessionStorage.getItem('provisionSession')) return;
+    if (ticket !== provisionRefreshTicket || session !== (demoMode ? 'demo' : sessionStorage.getItem('provisionSession'))) return;
     if (!r.ok || !Array.isArray(r.data)) throw new Error('HTTP ' + r.status);
     provisionRows = r.data; renderProvisionRows();
     document.querySelectorAll('[data-provision-device]').forEach(el=>{const x=provisionRows.find(r=>r.deviceId===el.dataset.provisionDevice);el.textContent=x?(x.online?'В сети':'Не в сети'):'Статус неизвестен';});
@@ -2193,13 +2197,18 @@ $('manufacturer-form').addEventListener('submit', async event => {
 
 /* ---------------- старт ---------------- */
 
+$('demo-btn').addEventListener('click', () => { location.href = location.pathname + '?demo=1'; });
 $('about-text').textContent = ABOUT_TEXT;
 $('telegram-link').href = TELEGRAM_BOT_URL;
 renderLegend();        // НОВОЕ: таблица типов телеметрии на вкладке «Описание»
 initChannels();        // НОВОЕ: окна Email и Telegram на вкладке «Уведомления»
 
 const recoveryLink = new URLSearchParams(location.hash.slice(1)).get('reset');
-if (recoveryLink) {
+if (demoMode) {
+  $('demo-banner').hidden = false;
+  $('telegram-link').removeAttribute('href');
+  enterMain();
+} else if (recoveryLink) {
   history.replaceState(null, '', location.pathname + location.search);
   showScreen('auth');
   openPasswordDialog(recoveryLink);

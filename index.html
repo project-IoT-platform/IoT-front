@@ -141,6 +141,7 @@
           <button id="forgot-password" type="button" class="auth-recover">Восстановить пароль</button>
           <button id="register-btn" type="button" class="btn">Зарегистрироваться</button>
         </form>
+        <button id="demo-btn" type="button" class="btn primary" style="width:100%;margin-top:12px">Попробовать демоверсию</button>
         <p id="auth-message" class="message" role="status" hidden></p>
       </div>
     </div>
@@ -206,6 +207,7 @@
     </aside>
 
     <main class="content">
+      <div id="demo-banner" hidden style="padding:12px;margin-bottom:12px;border:1px solid #a78bfa;border-radius:10px">Демонстрационный режим — тестовые данные. <a href="?">Выйти из демо</a></div>
       <!-- Устройства -->
       <div id="view-devices" class="view">
         <div class="rooms-bar">
@@ -580,7 +582,7 @@
   </dialog>
 
   <script>
-    import('./app.js?v=20261206-password').catch(error => {
+    import('./app.js?v=20261206-demo').catch(error => {
       console.error('Ошибка запуска IoT Core', error);
       document.getElementById('startup-message').textContent =
         'Не удалось запустить интерфейс. Проверьте, что app.js лежит рядом с index.html, и обновите страницу.';
